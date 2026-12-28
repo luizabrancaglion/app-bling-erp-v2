@@ -1,3 +1,5 @@
+const { setOrderInvoice } = require('../../utils/order-invoice')
+
 module.exports = (blingOrder, shippingLines, bling, storeId) => new Promise((resolve, reject) => {
   const partialOrder = {}
   if (blingOrder.observacaointerna) {
@@ -53,72 +55,14 @@ module.exports = (blingOrder, shippingLines, bling, storeId) => new Promise((res
     }
     checkTrackingCodes(blingOrder)
 
-    const { nota } = blingOrder
-    if (nota && nota.numero) {
-      const shippingLine = shippingLines[0]
-      if (!shippingLine.invoices) {
-        shippingLine.invoices = []
-      }
-
-      let invoiceIndex = shippingLine.invoices.findIndex(({ number }) => {
-        return number === String(nota.numero)
+    return setOrderInvoice(blingOrder, shippingLines[0], bling, storeId)
+      .then(isChanged => {
+        if (isChanged) {
+          partialOrder.shipping_lines = shippingLines
+        }
+        resolve(partialOrder)
       })
-      if (invoiceIndex === -1) {
-        const invoice = {
-          number: String(nota.numero)
-        }
-        if (nota.serie) {
-          invoice.serial_number = String(nota.serie)
-        }
-        if (nota.chaveAcesso) {
-          invoice.access_key = String(nota.chaveAcesso)
-        }
-        if (nota.dataEmissao) {
-          const date = new Date(nota.dataEmissao)
-          if (date.getTime() > 0) {
-            invoice.issued_at = date.toISOString()
-          }
-        }
-        shippingLine.invoices.push(invoice)
-        invoiceIndex = shippingLine.invoices.length - 1
-        partialOrder.shipping_lines = shippingLines
-      } else if (invoiceIndex) {
-        if (nota.chaveAcesso) {
-          shippingLine.invoices[invoiceIndex].access_key = String(nota.chaveAcesso)
-        }
-      }
-
-      if (nota.serie) {
-        return bling.get(`/notafiscal/${nota.numero}/${nota.serie}`)
-          .then(({ data }) => {
-            let blingInvoice
-            if (Array.isArray(data.notasfiscais)) {
-              blingInvoice = data.notasfiscais.find(fiscal => {
-                return !nota.chaveAcesso || String(fiscal.notafiscal.chaveAcesso) === String(nota.chaveAcesso)
-              })
-              if (blingInvoice) {
-                blingInvoice = blingInvoice.notafiscal
-              }
-            }
-            if (blingInvoice) {
-              checkTrackingCodes(blingInvoice)
-              ;[
-                ['linkDanfe', 'link'],
-                ['chaveAcesso', 'access_key']
-              ].forEach(([blingField, field]) => {
-                if (blingInvoice[blingField] && !shippingLine.invoices[invoiceIndex][field]) {
-                  shippingLine.invoices[invoiceIndex][field] = String(blingInvoice[blingField])
-                  partialOrder.shipping_lines = shippingLines
-                }
-              })
-            }
-            resolve(partialOrder)
-          })
-          .catch(e => {
-            resolve(partialOrder)
-          })
-      }
-    }
+      .catch(reject)
   }
 
   resolve(partialOrder)
